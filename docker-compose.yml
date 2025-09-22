@@ -1,0 +1,104 @@
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: hemocell-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: 2300030062@root
+      MYSQL_DATABASE: hemocell_db
+      MYSQL_USER: hemocell_user
+      MYSQL_PASSWORD: hemocell_pass
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./hemocell-spring-backend/src/main/resources/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - hemocell-network
+    command: --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p2300030062@root"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+
+  # Spring Boot Backend
+  backend:
+    build:
+      context: ./hemocell-spring-backend
+      dockerfile: Dockerfile
+    container_name: hemocell-backend
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/hemocell_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: hemocell_user
+      SPRING_DATASOURCE_PASSWORD: hemocell_pass
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_SHOW_SQL: true
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - hemocell-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health", "||", "curl", "-f", "http://localhost:8080/api/status", "||", "exit", "1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./hemocell
+      dockerfile: Dockerfile
+    container_name: hemocell-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - hemocell-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost", "||", "exit", "1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+
+volumes:
+  mysql_data:
+
+networks:
+  hemocell-network:
+    driver: bridge
